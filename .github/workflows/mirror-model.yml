@@ -1,0 +1,40 @@
+name: mirror-embedding-model
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    env:
+      REPO_HF: ibm-granite/granite-embedding-107m-multilingual
+      TAG: model-granite-107m
+      ONNX_SHA256: 387e6f91dce3c651cb3dc06661d74fb1d3947f20ed9c3ecf49d2b3b77086b954
+    steps:
+      - name: Download model files
+        run: |
+          set -euo pipefail
+          mkdir out && cd out
+          BASE="https://huggingface.co/$REPO_HF/resolve/main"
+          curl -fL --retry 3 -o model.onnx "$BASE/onnx/model.onnx" || curl -fL --retry 3 -o model.onnx "$BASE/model.onnx"
+          for f in tokenizer.json config.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model; do
+            curl -fL --retry 3 -o "$f" "$BASE/$f"
+          done
+          ls -l
+          echo "$ONNX_SHA256  model.onnx" | sha256sum -c -
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish release (not marked latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd out
+          gh release delete "$TAG" -R "$GITHUB_REPOSITORY" -y --cleanup-tag || true
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --latest=false \
+            --title "Embedding model: granite-embedding-107m-multilingual" \
+            --notes "Mirror of https://huggingface.co/$REPO_HF (Apache-2.0) for networks without huggingface.co access. Copy all files into ~/.mcp-memory/model/." \
+            *
